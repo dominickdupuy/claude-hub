@@ -1,5 +1,5 @@
-# The test suite on Windows, and ops/over-ssh (install, update, verify, remove, and what can go
-# wrong with them: .github/over-ssh/cases.ps1) on a fresh Windows with stand-ins for Claude Code and Tailscale.
+# ops/over-ssh (install, update, verify, remove, and what can go wrong with them: .github/over-ssh/cases.ps1)
+# on a fresh Windows with stand-ins for Claude Code and Tailscale. The test suite is in hub-tests.yml and guard-tests.yml.
 name: windows
 
 on:

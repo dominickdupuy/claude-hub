@@ -100,8 +100,8 @@ The program folder stays; delete it by hand.
 `.github/workflows/windows.yml` runs these scripts on a fresh Windows with stand-ins for Claude Code
 and Tailscale, also an update while a job runs, one that fails, one over a task without `start.ps1`,
 a line added to the hub's files (it must not run as administrator), a taken port 8443 and an elevated
-background service (`.github/over-ssh/cases.ps1`), next to the test suite. The account there is an
-administrator, so the test suite is started without those rights (`ops/limited.ps1`), as the hub is
+background service (`.github/over-ssh/cases.ps1`). The test suite is in `hub-tests.yml` and `guard-tests.yml`. The account there is an
+administrator, so the suite is started without those rights (`ops/limited.ps1`), as the hub is
 meant to run. Another part does it as an ordinary administrator with UAC on (`ordinary-admin.ps1`): a new
 install, and an update of an older version, the way back, and the update again
 (`old-version.ps1`).
