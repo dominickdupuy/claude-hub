@@ -1,0 +1,181 @@
+# The test suite on Windows, and ops/over-ssh (install, update, verify, remove, and what can go
+# wrong with them: .github/over-ssh/cases.ps1) on a fresh Windows with stand-ins for Claude Code and Tailscale.
+name: windows
+
+on:
+  push:
+    branches: [main, "test/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: tests ${{ matrix.part }} of 6
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # The runner's account is an administrator and has no other token, and the hub must not run as
+      # one (setup.ps1 refuses). So the tests get what a normal window has: ops\limited.ps1. A
+      # program started that way has no output of its own, hence the log file.
+      - name: Install what the tests need
+        shell: powershell
+        run: |
+          python --version
+          python -m pip install -q -r requirements.txt pytest
+          exit $LASTEXITCODE
+      - name: Tests, without administrator rights
+        shell: powershell
+        run: |
+          . .\ops\limited.ps1
+          $python = (Get-Command python).Source
+          $admin = Invoke-HubLimited $python '-c "import ctypes, sys; sys.exit(40 + bool(ctypes.windll.shell32.IsUserAnAdmin()))"' "$PWD"
+          if ($admin -ne 40) { throw "the tests would run as administrator ($admin)" }
+          foreach ($d in "$PWD", $env:RUNNER_TEMP) { icacls $d /grant "${env:USERNAME}:(OI)(CI)M" /q | Out-Null }
+          $files = @(Get-ChildItem tests\test_*.py | Sort-Object Length -Descending | ForEach-Object { $_.FullName })
+          $mine = @(for ($i = ${{ matrix.part }} - 1; $i -lt $files.Count; $i += 6) { $files[$i] })
+          $mine = @($mine | ForEach-Object { 'tests\' + (Split-Path -Leaf $_) }) -join ' '
+          $rc = Invoke-HubLimited "$env:SystemRoot\System32\cmd.exe" "/d /s /c `"`"$python`" -m pytest -q -rfs --tb=short --durations=5 -o faulthandler_timeout=240 $mine > `"$env:RUNNER_TEMP\tests.log`" 2>&1`"" "$PWD"
+          exit $rc
+      - name: What the tests said
+        if: always()
+        shell: powershell
+        run: Get-Content "$env:RUNNER_TEMP\tests.log" -Encoding UTF8
+
+  over-ssh:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Stand-ins
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github\over-ssh\stand-ins.ps1
+      - name: Check
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ops\over-ssh\check.ps1; exit $LASTEXITCODE
+      - name: Install
+        id: install
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ops\over-ssh\install.ps1; exit $LASTEXITCODE
+      # From here on a failed step does not hide the others: one run shows everything that is wrong.
+      - name: Check again, now that the hub is there
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github\over-ssh\cases.ps1 check-installed; exit $LASTEXITCODE
+      - name: Verify, with a headless job
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github\over-ssh\cases.ps1 verify-headless; exit $LASTEXITCODE
+      - name: An update stops while a job runs
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github\over-ssh\cases.ps1 refuse-while-job; exit $LASTEXITCODE
+      - name: A forced update - the hub closes slowly and the job goes on
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github\over-ssh\cases.ps1 force-slow-close; exit $LASTEXITCODE
+      - name: Port 8443 is taken by another program
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github\over-ssh\cases.ps1 port-taken; exit $LASTEXITCODE
+      - name: An update whose setup fails starts the hub again
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github\over-ssh\cases.ps1 failed-update; exit $LASTEXITCODE
+      - name: A task from before there was a start.ps1
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github\over-ssh\cases.ps1 old-task; exit $LASTEXITCODE
+      - name: Update over it (and over the failed one)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ops\over-ssh\install.ps1; exit $LASTEXITCODE
+      - name: What an ordinary program can change never runs as administrator
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github\over-ssh\cases.ps1 boot-launcher; exit $LASTEXITCODE
+      - name: Verify, with a live job
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github\over-ssh\cases.ps1 verify-live; exit $LASTEXITCODE
+      - name: Verify finds an elevated background service
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github\over-ssh\cases.ps1 verify-elevated; exit $LASTEXITCODE
+      - name: Another PC reports (here - the same one)
+        shell: cmd
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File ops\over-ssh\add-pc.ps1 laptop | python hooks\remote.py install --url http://127.0.0.1:8797 --name laptop --key-stdin || exit 1
+          python hooks\remote.py status || exit 1
+          python hooks\remote.py uninstall
+      - name: Remove, with the data
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File ops\over-ssh\remove.ps1 -Purge
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (Get-ScheduledTask -TaskName ClaudeHub -ErrorAction SilentlyContinue) { throw 'the task is still there' }
+          if (Test-Path "$HOME\.claude-hub") { throw 'the data folder is still there' }
+          if (Test-Path "$env:ProgramFiles\ClaudeHub") { throw 'the folder in Program Files is still there' }
+          if (Get-NetTCPConnection -State Listen -LocalPort 8797 -ErrorAction SilentlyContinue) { throw 'something still listens' }
+      - name: Logs
+        if: failure()
+        shell: powershell
+        run: Get-ChildItem "$HOME\.claude-hub\logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 60 }
+
+  # The same scripts as an ordinary account in Administrators, with UAC on, which is what a PC at home has.
+  ordinary-admin:
+    name: ${{ matrix.what }} as an ordinary administrator on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+        what: [a new install, an update]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - name: Python for every account
+        shell: powershell
+        run: |
+          $dir = Split-Path -Parent (Get-Command python).Source
+          [Environment]::SetEnvironmentVariable('Path', "$dir;" + [Environment]::GetEnvironmentVariable('Path', 'Machine'), 'Machine')
+          New-Item 'HKLM:\SOFTWARE\Python\PythonCore\3.12\InstallPath' -Force | Out-Null
+          Set-ItemProperty 'HKLM:\SOFTWARE\Python\PythonCore\3.12\InstallPath' -Name ExecutablePath -Value (Join-Path $dir 'python.exe')
+      - name: Install, use, update and remove as hubadmin
+        if: matrix.what == 'a new install'
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github\over-ssh\ordinary-admin.ps1; exit $LASTEXITCODE
+      # The older version: this one with a mark in one file, installed by its own setup, started at sign-in.
+      - name: Update an older version, go back, and update again
+        if: matrix.what == 'an update'
+        shell: powershell
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP 'old'
+          git archive --format=zip -o "$old.zip" HEAD
+          if ($LASTEXITCODE) { exit 1 }
+          Expand-Archive "$old.zip" $old
+          Add-Content "$old\hub\jobs.py" '# older version'
+          powershell -NoProfile -ExecutionPolicy Bypass -File .github\over-ssh\ordinary-admin.ps1 -From $old
+          exit $LASTEXITCODE

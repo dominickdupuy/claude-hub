@@ -1,0 +1,10 @@
+# Runtime dependencies of Claude Hub (Windows 10/11, Python 3.12 or newer).
+#     .venv\Scripts\python.exe -m pip install -r requirements.txt
+# Exact versions: what runs is what was tested, not whatever is newest on the day of the install.
+# duckdb above all: the hub's database file and its full-text index are tied to that release.
+duckdb==2.0.0
+fastapi==0.168.4
+uvicorn[standard]==0.58.0
+mcp==2.4.1
+httpx==0.29.0
+cryptography==51.0.1
