@@ -240,7 +240,7 @@ What it does not prove:
   `claude mcp add` succeeds for real; it only checks that setup and uninstall call it.
 - **Nobody signs in to Windows at the desktop**, so the task never runs at sign-in. Setup sees
   that the task did not start and starts the hub itself, as it does over a remote shell.
-- **Windows Server**, not Windows 10 or 11: the runners are Windows Server 2025 and 2022 with the
+- **Windows Server**, not Windows 10 or 11: the runner is Windows Server 2025 with the
   Python the runner image has installed for all users (3.12 and newer).
 - Not tested there: the `full` preset (the guard and its administrator prompt), Claude Duet,
   Google Drive reports, Tailscale and the phone.

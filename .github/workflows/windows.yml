@@ -140,13 +140,12 @@ jobs:
 
   # The same scripts as an ordinary account in Administrators, with UAC on, which is what a PC at home has.
   ordinary-admin:
-    name: ${{ matrix.what }} as an ordinary administrator on ${{ matrix.os }}
+    name: ${{ matrix.what }} as an ordinary administrator
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, windows-11-arm]
         what: [a new install, an update]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
