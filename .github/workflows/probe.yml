@@ -1,0 +1,20 @@
+name: probe
+on: {push: {branches: ["test/**"]}}
+permissions: {contents: read, actions: read}
+jobs:
+  look:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          node --version; git --version; gh --version; nproc
+          names=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[] | select(.expired | not) | .name') || names="none"
+          echo "$names"
+      - run: echo ok > passed.txt
+      - uses: actions/upload-artifact@v4
+        with: {name: probe-passed, path: passed.txt, retention-days: 1, overwrite: true}

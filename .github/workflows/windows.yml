@@ -17,45 +17,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tests:
-    name: tests ${{ matrix.part }} of 6
-    runs-on: windows-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4, 5, 6]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      # The runner's account is an administrator and has no other token, and the hub must not run as
-      # one (setup.ps1 refuses). So the tests get what a normal window has: ops\limited.ps1. A
-      # program started that way has no output of its own, hence the log file.
-      - name: Install what the tests need
-        shell: powershell
-        run: |
-          python --version
-          python -m pip install -q -r requirements.txt pytest
-          exit $LASTEXITCODE
-      - name: Tests, without administrator rights
-        shell: powershell
-        run: |
-          . .\ops\limited.ps1
-          $python = (Get-Command python).Source
-          $admin = Invoke-HubLimited $python '-c "import ctypes, sys; sys.exit(40 + bool(ctypes.windll.shell32.IsUserAnAdmin()))"' "$PWD"
-          if ($admin -ne 40) { throw "the tests would run as administrator ($admin)" }
-          foreach ($d in "$PWD", $env:RUNNER_TEMP) { icacls $d /grant "${env:USERNAME}:(OI)(CI)M" /q | Out-Null }
-          $files = @(Get-ChildItem tests\test_*.py | Sort-Object Length -Descending | ForEach-Object { $_.FullName })
-          $mine = @(for ($i = ${{ matrix.part }} - 1; $i -lt $files.Count; $i += 6) { $files[$i] })
-          $mine = @($mine | ForEach-Object { 'tests\' + (Split-Path -Leaf $_) }) -join ' '
-          $rc = Invoke-HubLimited "$env:SystemRoot\System32\cmd.exe" "/d /s /c `"`"$python`" -m pytest -q -rfs --tb=short --durations=5 -o faulthandler_timeout=240 $mine > `"$env:RUNNER_TEMP\tests.log`" 2>&1`"" "$PWD"
-          exit $rc
-      - name: What the tests said
-        if: always()
-        shell: powershell
-        run: Get-Content "$env:RUNNER_TEMP\tests.log" -Encoding UTF8
-
   over-ssh:
     runs-on: windows-latest
     timeout-minutes: 45

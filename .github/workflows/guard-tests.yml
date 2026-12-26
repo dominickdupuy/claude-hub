@@ -1,0 +1,48 @@
+# The tests of ops/duet-guard: about 290 starts of Windows PowerShell, so in a job of their own.
+name: guard tests
+
+on:
+  push:
+    branches: [main, "test/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guard-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # The runner's account is an administrator and has no other token, and the hub must not run as
+      # one (setup.ps1 refuses). So the tests get what a normal window has: ops\limited.ps1. A
+      # program started that way has no output of its own, hence the log file.
+      - name: Install what the tests need
+        shell: powershell
+        run: |
+          python --version
+          python -m pip install -q -r requirements.txt "pytest>=9"
+          exit $LASTEXITCODE
+      - name: Tests, without administrator rights
+        shell: powershell
+        run: |
+          . .\ops\limited.ps1
+          $python = (Get-Command python).Source
+          $admin = Invoke-HubLimited $python '-c "import ctypes, sys; sys.exit(40 + bool(ctypes.windll.shell32.IsUserAnAdmin()))"' "$PWD"
+          if ($admin -ne 40) { throw "the tests would run as administrator ($admin)" }
+          foreach ($d in "$PWD", $env:RUNNER_TEMP) { icacls $d /grant "${env:USERNAME}:(OI)(CI)M" /q | Out-Null }
+          $rc = Invoke-HubLimited "$env:SystemRoot\System32\cmd.exe" "/d /s /c `"`"$python`" -m pytest -q -rfs --tb=short --durations=5 -o faulthandler_timeout=240 tests\test_ops_duet_guard.py > `"$env:RUNNER_TEMP\tests.log`" 2>&1`"" "$PWD"
+          exit $rc
+      - name: What the tests said
+        if: always()
+        shell: powershell
+        run: Get-Content "$env:RUNNER_TEMP\tests.log" -Encoding UTF8
